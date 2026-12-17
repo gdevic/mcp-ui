@@ -9,8 +9,6 @@ namespace McpUi.Safety;
 // The icon is green when idle, orange while the AI sends input and red after an emergency stop.
 internal sealed class TrayIcon : IDisposable
 {
-    private const string HotkeyOwnerMutexName = @"Local\McpUi.HotkeyOwner";
-
     private readonly SafetyController safety;
     private readonly string modeText;
     private readonly IReadOnlyList<(string text, Func<string> value)> copyItems;
@@ -91,7 +89,7 @@ internal sealed class TrayIcon : IDisposable
         safety.StopChanged += stopped =>
         {
             if (ownsHotkey)
-                ShowBalloon(stopped ? $"AI input stopped. Press {safety.HotkeyText} or use the tray menu to resume." : "AI input resumed.");
+                ShowBalloon(stopped ? "AI input stopped. To resume, right-click the mcp-ui tray icon and choose Resume AI input." : "AI input resumed.");
         };
 
         var timer = new System.Windows.Forms.Timer { Interval = 150 };
@@ -111,13 +109,13 @@ internal sealed class TrayIcon : IDisposable
         }
     }
 
-    // Only one instance owns the hotkey, so one key press toggles the shared stop state once.
-    // The others take over when the owner exits.
+    // One instance owns each hotkey, so one key press sets the shared stop state once, and the others
+    // take over when the owner exits. Instances started with different hotkeys each have an owner.
     private void TryTakeHotkey()
     {
         if (ownsHotkey)
             return;
-        ownerMutex ??= new Mutex(false, HotkeyOwnerMutexName);
+        ownerMutex ??= new Mutex(false, @"Local\McpUi.HotkeyOwner." + StopHotkey.Id(safety.Hotkey));
         try
         {
             ownsHotkey = ownerMutex.WaitOne(0);
@@ -158,14 +156,19 @@ internal sealed class TrayIcon : IDisposable
 
     private static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private static bool ModifierHeld(ushort vk) => vk switch
+    private static StopHotkey.Mods HeldModifiers()
     {
-        0x11 => IsDown(0x11),
-        0x10 => IsDown(0x10),
-        0x12 => IsDown(0x12),
-        0x5B => IsDown(0x5B) || IsDown(0x5C),
-        _ => IsDown(vk),
-    };
+        var held = StopHotkey.Mods.None;
+        if (IsDown(0x11))
+            held |= StopHotkey.Mods.Ctrl;
+        if (IsDown(0x10))
+            held |= StopHotkey.Mods.Shift;
+        if (IsDown(0x12))
+            held |= StopHotkey.Mods.Alt;
+        if (IsDown(0x5B) || IsDown(0x5C))
+            held |= StopHotkey.Mods.Win;
+        return held;
+    }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
@@ -174,16 +177,14 @@ internal sealed class TrayIcon : IDisposable
             var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             int msg = (int)wParam;
             // Only a physical key press counts: injected events, including those of the AI, are ignored.
-            if ((info.flags & LLKHF_INJECTED) == 0 && info.vkCode == safety.Hotkey.Key)
+            if ((info.flags & LLKHF_INJECTED) == 0 && info.vkCode == safety.Hotkey.Key && StopHotkey.Matches(safety.Hotkey, info.vkCode, HeldModifiers()))
             {
-                bool down = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
-                if (safety.Hotkey.Modifiers.All(ModifierHeld))
-                {
-                    if (down)
-                        safety.Toggle();
-                    // Do not pass the hotkey to the foreground application.
-                    return new IntPtr(1);
-                }
+                // The hotkey only stops. Resuming is in the tray menu, so pressing the key twice in a
+                // hurry cannot undo the stop.
+                if (msg is WM_KEYDOWN or WM_SYSKEYDOWN)
+                    safety.Stop();
+                // Do not pass the hotkey to the foreground application.
+                return new IntPtr(1);
             }
         }
         return CallNextHookEx(hook, nCode, wParam, lParam);
@@ -204,7 +205,7 @@ internal sealed class TrayIcon : IDisposable
         icon.Icon = state switch { "stopped" => stoppedIcon, "active" => activeIcon, _ => idleIcon };
         string text = state switch
         {
-            "stopped" => $"mcp-ui: AI input stopped ({safety.HotkeyText} resumes)",
+            "stopped" => "mcp-ui: AI input stopped (right-click to resume)",
             "active" => "mcp-ui: AI is using the desktop",
             _ => $"mcp-ui: idle ({safety.HotkeyText} stops AI input)",
         };
@@ -214,7 +215,7 @@ internal sealed class TrayIcon : IDisposable
     private void UpdateMenu()
     {
         if (toggleItem != null)
-            toggleItem.Text = safety.IsStopped ? $"Resume AI input\t{safety.HotkeyText}" : $"Stop AI input\t{safety.HotkeyText}";
+            toggleItem.Text = safety.IsStopped ? "Resume AI input" : $"Stop AI input\t{safety.HotkeyText}";
     }
 
     private static void CopyToClipboard(string text)

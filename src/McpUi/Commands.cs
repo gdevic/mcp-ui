@@ -86,7 +86,7 @@ internal static class Commands
             using (stop)
                 stopped = stop.WaitOne(0);
         }
-        Say(stopped ? "Emergency stop: on. Actions that change the desktop are blocked until you resume them." : "Emergency stop: off.");
+        Say(stopped ? "Emergency stop: on. Actions that change the desktop are blocked until you resume them from the tray icon's menu." : "Emergency stop: off.");
         Say(File.Exists(HttpToken.FilePath) ? $"HTTP token: saved in {HttpToken.FilePath}" : "HTTP token: none yet; the HTTP server makes one.");
 
         var claude = ClaudeCli.Find();

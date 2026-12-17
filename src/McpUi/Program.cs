@@ -41,7 +41,7 @@ internal static class Program
           mcp-ui --stdio               The MCP server over stdin and stdout, as an assistant starts it.
           mcp-ui --http [--port N]     The MCP server over HTTP at http://127.0.0.1:N/mcp (port 8765 by
                                        default), for clients that connect by URL with the token below.
-          --stop-hotkey KEYS           The emergency stop hotkey, ctrl+alt+f12 by default.
+          --stop-hotkey KEYS           The emergency stop hotkey, shift+esc by default.
           --no-tray                    No tray icon; the hotkey still works.
           --print-token                Writes the HTTP token and exits.
           --version                    Writes the version and exits.
@@ -145,7 +145,7 @@ internal static class Program
     {
         string? mode = null;
         int port = DefaultPort;
-        string hotkey = "ctrl+alt+f12";
+        string hotkey = "shift+esc";
         bool tray = true, printToken = false, printVersion = false, help = false;
         for (int i = 0; i < args.Length; i++)
         {

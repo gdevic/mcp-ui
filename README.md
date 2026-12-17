@@ -58,7 +58,7 @@ claude mcp add --transport http mcp-ui http://127.0.0.1:8765/mcp --header "Autho
 | `setup`, `status`, `remove` | Add this copy to Claude Code, say what is set up, take it out again. |
 | `--stdio` | The MCP server over stdin and stdout, as an assistant starts it. |
 | `--http`, `--port N` | The MCP server over HTTP on 127.0.0.1, port 8765 by default. |
-| `--stop-hotkey KEYS` | The emergency stop hotkey, `ctrl+alt+f12` by default. |
+| `--stop-hotkey KEYS` | The emergency stop hotkey, `shift+esc` by default. |
 | `--no-tray` | No tray icon. The hotkey still works. |
 | `--print-token`, `--version` | Write the HTTP token or the version and exit. |
 
@@ -93,7 +93,9 @@ claude mcp add --transport http mcp-ui http://127.0.0.1:8765/mcp --header "Autho
 
 An assistant that controls the desktop can do anything you can do, so mcp-ui has two controls that stay with you.
 
-Press Ctrl+Alt+F12 to stop all AI input at once. mcp-ui releases any keys and mouse buttons it holds, interrupts the action that is running, and refuses every tool that would change the desktop until you press the hotkey again or choose Resume in the tray menu. The assistant can still take screenshots and read text while it is stopped, and it gets an error that tells it you stopped it. The stop applies to every mcp-ui running on your desktop, for example one for each assistant and one HTTP server. Only the physical key press counts: key events that a program sends, the assistant's own included, do not toggle it.
+Press Shift+Esc to stop all AI input at once. mcp-ui releases any keys and mouse buttons it holds, interrupts the action that is running, and refuses every tool that would change the desktop. The assistant can still take screenshots and read text while it is stopped, and it gets an error that tells it you stopped it. The stop applies to every mcp-ui running on your desktop, for example one for each assistant and one HTTP server. Only the physical key press counts: key events that a program sends, the assistant's own included, do not stop it.
+
+Shift+Esc only stops, so pressing it twice in a hurry does not undo the stop. To resume, right-click the mcp-ui tray icon and choose Resume AI input; the assistant cannot click it while it is stopped. mcp-ui reacts to Shift+Esc only with no other modifier held, so Ctrl+Shift+Esc still opens Task Manager and Esc alone works as usual. While mcp-ui runs, Shift+Esc no longer opens the task manager of Chrome and Edge; `--stop-hotkey` chooses another key.
 
 Each running mcp-ui shows a tray icon. It is green when idle, orange while the assistant uses the mouse or keyboard, and red while the emergency stop is on. Its menu stops and resumes AI input and quits mcp-ui.
 
@@ -101,7 +103,7 @@ Each running mcp-ui shows a tray icon. It is green when idle, orange while the a
 
 - **Control elevated programs.** Windows does not let a normal program send input to a program that runs as administrator, and it drops such input without telling the sender. mcp-ui checks the target window first and tells the assistant. To control elevated programs, start mcp-ui as administrator.
 - **Use the secure desktop.** Nothing can control the UAC prompts, the lock screen or the Ctrl+Alt+Del screen, and mcp-ui reports when one of them is active. Windows does not let any program send Ctrl+Alt+Del or Win+L.
-- **Resume itself.** After the emergency stop, only you can resume AI input.
+- **Resume itself.** After the emergency stop, only you can resume AI input, from the tray menu.
 - **Be reached from the network.** The HTTP server listens only on 127.0.0.1 and needs the token, and stdio has no network at all.
 
 These limits are in what the program can do at all, and tests hold them, but they are not a guarantee. An assistant with mcp-ui can do anything you can do with the mouse and keyboard in your Windows account: open, change and delete files, send mail from your mail program, change settings, and act on web sites where you are signed in. Text on the screen, such as a web page or a message, is written by others and can mislead an assistant that reads it. Watch what it does, keep the emergency stop in reach, and do not leave it working alone where a mistake would cost you. This code has not had an independent security review.

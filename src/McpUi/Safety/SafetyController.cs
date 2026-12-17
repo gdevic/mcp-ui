@@ -86,7 +86,7 @@ internal sealed class SafetyController : IDisposable
     public void ThrowIfStopped()
     {
         if (IsStopped)
-            throw new McpException($"Stopped by the user with the emergency stop ({HotkeyText}). Actions that change the desktop are blocked until the user resumes them with the same hotkey or from the mcp-ui tray icon. Do not try to work around this.");
+            throw new McpException($"Stopped by the user with the emergency stop ({HotkeyText}). Actions that change the desktop are blocked until the user resumes them from the mcp-ui tray icon. Tell the user, and do not try to work around this.");
     }
 
     /// <summary>

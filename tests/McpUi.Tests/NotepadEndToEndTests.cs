@@ -110,7 +110,7 @@ public class NotepadEndToEndTests
         string handle = Regex.Match(launched, @"0x[0-9A-F]+").Value;
         try
         {
-            await Call(client, "press_keys", new() { ["window"] = handle, ["keys"] = "ctrl+alt+f12" });
+            await Call(client, "press_keys", new() { ["window"] = handle, ["keys"] = "shift+esc" });
             Assert.Contains("emergency stop: off", await Call(client, "status", new()));
         }
         finally
