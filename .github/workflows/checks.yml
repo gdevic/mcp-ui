@@ -1,0 +1,43 @@
+# Builds mcp-ui on Windows and runs its tests: the unit tests against golden values, and the tests
+# that start the server and talk to it over stdio. The tests that move the mouse and type into
+# Notepad (MCPUI_E2E) do not run here; run them on a desktop before a release. The self-contained
+# exe is published, and must start and report the version in VERSION.
+# Runs on every push to main, from the Actions tab, and before every release.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build mcp-ui.sln -c Release
+
+      - name: Tests
+        run: dotnet test mcp-ui.sln -c Release --no-build
+
+      - name: The published exe
+        shell: pwsh
+        run: |
+          dotnet publish src/McpUi -c Release -p:SelfContained=true -o publish
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content VERSION -Raw).Trim()
+          $reported = (& ./publish/mcp-ui.exe --version | Out-String).Trim()
+          if ($reported -ne $version) { throw "the published exe reports version '$reported', VERSION holds '$version'" }

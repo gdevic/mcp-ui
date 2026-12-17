@@ -1,0 +1,122 @@
+# Publishes a GitHub release whose asset is a ZIP of mcp-ui: one folder, mcp-ui, holding the
+# self-contained mcp-ui.exe for Windows 10 and 11 on x64, which needs no .NET installed, with the
+# README and the LICENSE.
+# Runs from the Actions tab (Run workflow) with a tag name, from main. The tag is v and the
+# version in VERSION (v0.1.0). Nothing is published unless every check passes (checks.yml).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.1.0 (must match VERSION)"
+        required: true
+
+permissions:
+  contents: write
+  id-token: write        # signs the build provenance
+  attestations: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0        # with tags, to see whether the release tag already exists
+          persist-credentials: false
+
+      # The tag reaches the shell only through an environment variable, never by expansion into
+      # the script text, and must be the version VERSION names.
+      - name: Check version, branch and tag
+        id: ver
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "VERSION does not hold a version: $version"; exit 1; fi
+          if [[ "$TAG" != "v$version" ]]; then echo "the tag given is not v$version, which VERSION names"; exit 1; fi
+          if [[ "$REF" != "refs/heads/main" ]]; then echo "a release is made from main"; exit 1; fi
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null && [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$GITHUB_SHA" ]]; then echo "the tag $TAG exists at another commit"; exit 1; fi
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: check
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+
+  release:
+    needs: [check, checks]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src/McpUi -c Release -p:SelfContained=true -o dist/mcp-ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item LICENSE, README.md dist/mcp-ui/
+          # The ZIP must hold an exe of this version and nothing besides the exe, the README and the LICENSE.
+          $reported = (& dist/mcp-ui/mcp-ui.exe --version | Out-String).Trim()
+          if ($reported -ne $env:VERSION) { throw "the exe reports version '$reported', not $env:VERSION" }
+          $files = (Get-ChildItem dist/mcp-ui -Name | Sort-Object) -join ','
+          if ($files -ne 'LICENSE,mcp-ui.exe,README.md') { throw "unexpected files in the package: $files" }
+          $zip = "mcp-ui-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path dist/mcp-ui -DestinationPath "dist/$zip"
+          $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD/dist/$zip.sha256", "$hash  $zip`n")
+
+      - name: Record build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/mcp-ui-${{ needs.check.outputs.version }}-win-x64.zip
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<NOTES
+          mcp-ui $VERSION lets an AI assistant on your computer use the Windows desktop, over MCP. Read the [README](https://github.com/$REPO#readme) first.
+
+          ### What is here
+          **mcp-ui-$VERSION-win-x64.zip** holds one folder, \`mcp-ui\`, with \`mcp-ui.exe\` for Windows 10 and 11 on x64, the README and the LICENSE. The exe contains the .NET runtime, so nothing else has to be installed.
+
+          ### Install
+          1. Unzip it into a folder you will keep, for example %LOCALAPPDATA%\Programs, which gives %LOCALAPPDATA%\Programs\mcp-ui.
+          2. In a terminal in the \`mcp-ui\` folder, run \`.\mcp-ui.exe setup\`. It adds this copy to Claude Code for all your projects.
+          3. Start a Claude Code session: one started before \`setup\` does not have the server.
+
+          To update, quit the assistants that use mcp-ui (or choose Quit mcp-ui in its tray menu), unzip the new release over the same folder, and start them again.
+
+          ### Verify (optional)
+          The ZIP was built by GitHub Actions from the tagged commit, and GitHub signed a record of that. With the GitHub CLI: \`gh attestation verify mcp-ui-$VERSION-win-x64.zip -R $REPO\`.
+
+          NOTES
+          gh release create "$TAG" dist/*.zip dist/*.zip.sha256 -R "$REPO" \
+            --title "mcp-ui $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
